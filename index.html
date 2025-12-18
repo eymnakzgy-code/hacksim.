@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cyber OS v5.0 - OMEGA Tactical Interface</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@300;400;500;700&display=swap');
+
+        :root {
+            --term-green: #00ff41;
+            --term-dim: #003b00;
+            --term-bg: #050505;
+            --term-alert: #ff003c;
+            --term-blue: #00d4ff;
+            --term-gold: #ffcc00;
+        }
+
+        body {
+            background-color: var(--term-bg);
+            color: var(--term-green);
+            font-family: 'Fira Code', monospace;
+            overflow: hidden;
+            margin: 0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .overlay {
+            position: fixed;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.1) 50%), 
+                        linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
+            z-index: 100;
+            background-size: 100% 3px, 3px 100%;
+            pointer-events: none;
+            opacity: 0.4;
+        }
+
+        #terminal-container {
+            flex: 1;
+            padding: 25px;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: var(--term-dim) transparent;
+            position: relative;
+        }
+
+        #terminal-container::-webkit-scrollbar { width: 6px; }
+        #terminal-container::-webkit-scrollbar-thumb { background: var(--term-dim); }
+
+        .input-area {
+            display: flex;
+            padding: 15px 25px;
+            background: rgba(0, 10, 0, 0.95);
+            border-top: 2px solid var(--term-dim);
+            box-shadow: 0 -15px 40px rgba(0,0,0,0.9);
+            z-index: 101;
+        }
+
+        #command-input {
+            background: transparent;
+            border: none;
+            color: var(--term-green);
+            font-family: 'Fira Code', monospace;
+            outline: none;
+            width: 100%;
+            caret-color: var(--term-green);
+            font-size: 1.1rem;
+        }
+
+        .prompt { color: #db3333; margin-right: 12px; text-shadow: 0 0 8px var(--term-green); font-weight: bold; }
+        .output { margin-bottom: 12px; white-space: pre-wrap; line-height: 1.5; animation: fadeIn 0.1s ease-out; font-size: 0.95rem; }
+        .system { color: #008f11; }
+        .error { color: var(--term-alert); text-shadow: 0 0 5px var(--term-alert); }
+        .hl { color: #45963e; text-shadow: 0 0 10px var(--term-green); }
+        .info { color: var(--term-blue); text-shadow: 0 0 5px var(--term-blue); }
+        .warn { color: var(--term-gold); }
+        
+        .progress-bar {
+            width: 100%;
+            max-width: 400px;
+            height: 12px;
+            background: var(--term-dim);
+            border: 1px solid var(--term-green);
+            margin: 8px 0;
+            position: relative;
+        }
+        .progress-fill {
+            height: 100%;
+            background: var(--term-green);
+            width: 0%;
+            transition: width 0.3s ease-in-out;
+            box-shadow: 0 0 15px var(--term-green);
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 15px;
+            border: 1px solid var(--term-dim);
+            padding: 20px;
+            margin: 15px 0;
+            background: rgba(0, 40, 0, 0.15);
+            backdrop-filter: blur(8px);
+        }
+
+        #matrix-canvas {
+            position: fixed;
+            top: 0; left: 0;
+            z-index: -1;
+            opacity: 0.12;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .glitch-text { animation: glitch 3s infinite alternate; }
+        @keyframes glitch {
+            0% { text-shadow: 1px 0 0 rgb(255, 0, 0), -1px 0 0 rgb(0, 0, 255); transform: skew(0deg); }
+            1% { text-shadow: -2px 0 0 red, 2px 0 0 blue; transform: skew(1deg); }
+            2% { text-shadow: 1px 0 0 red, -1px 0 0 blue; transform: skew(-1deg); }
+            100% { text-shadow: 0.5px 0 0 red, -0.5px 0 0 blue; }
+        }
+
+        .card {
+            background: rgba(0, 255, 65, 0.03);
+            border-left: 4px solid var(--term-green);
+            padding: 12px 18px;
+            margin: 12px 0;
+            border-radius: 0 4px 4px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="overlay"></div>
+    <canvas id="matrix-canvas"></canvas>
+    
+    <div id="terminal-container">
+        <div class="output hl glitch-text" style="font-size: 0.8rem; line-height: 1; letter-spacing: -1px;">
+ ██████╗██╗   ██╗██████╗ ███████╗██████╗      ██████╗ ███████╗    ██╗   ██╗███████╗
+██╔════╝╚██╗ ██╔╝██╔══██╗██╔════╝██╔══██╗    ██╔═══██╗██╔════╝    ██║   ██║██╔════╝
+██║      ╚████╔╝ ██████╔╝█████╗  ██████╔╝    ██║   ██║███████╗    ██║   ██║███████╗
+██║       ╚██╔╝  ██╔══██╗██╔══╝  ██╔══██╗    ██║   ██║╚════██║    ╚██╗ ██╔╝╚════██║
+╚██████╗   ██║   ██████╔╝███████╗██║  ██║    ╚██████╔╝███████║     ╚████╔╝ ███████║
+ ╚═════╝   ╚═╝   ╚═════╝ ╚══════╝╚═╝  ╚═╝     ╚═════╝ ╚══════╝      ╚═══╝  ╚══════╝ v5.0 created by EA®
+        </div>
+        <div class="output system">CORE OMEGA ONLINE // ENCRYPTED NODE 01 // LATENCY: MINIMAL // READY FOR INPUT...</div>
+        <div id="log"></div>
+    </div>
+
+    <div class="input-area">
+        <span class="prompt" id="display-prompt">operator@omega_os:~$</span>
+        <input type="text" id="command-input" autofocus spellcheck="false" autocomplete="off" placeholder="Komut bekleniyor (yardım için 'help')...">
+    </div>
+
+    <script>
+        const log = document.getElementById('log');
+        const input = document.getElementById('command-input');
+        const container = document.getElementById('terminal-container');
+        const canvas = document.getElementById('matrix-canvas');
+        const ctx = canvas.getContext('2d');
+        const promptSpan = document.getElementById('display-prompt');
+
+        let currentPath = ["root"];
+        let matrixActive = true;
+
+        const fileSystem = {
+            "root": {
+                "type": "dir",
+                "content": {
+                    "sys": {
+                        "type": "dir",
+                        "content": {
+                            "kernel.log": { "type": "file", "data": "LOG: Kernel v5.0 starting. Memory allocation stable." },
+                            "firewall.cfg": { "type": "file", "data": "BLOCK ALL INCOMING UNLESS PORT 443" }
+                        }
+                    },
+                    "home": {
+                        "type": "dir",
+                        "content": {
+                            "readme.txt": { "type": "file", "data": "OMEGA OS Terminaline hoş geldiniz. Güvenli bölgedesiniz." }
+                        }
+                    },
+                    "bin": {
+                        "type": "dir",
+                        "content": {
+                            "sh": { "type": "file", "data": "Binary: shell" },
+                            "ping": { "type": "file", "data": "Binary: network_tester" }
+                        }
+                    }
+                }
+            }
+        };
+
+        const COMMANDS = {
+            'help': () => `<div class='card'>
+<span class='hl'>NAVIGASYON:</span> ls, cd, cat, clear, pwd, history
+<span class='hl'>AĞ ANALİZİ:</span>
+- <span class='hl'>ping [url]</span>: Detaylı gecikme ve paket analizi.
+- <span class='hl'>scan</span>: Küresel IP, ISS ve lokasyon izleme.
+- <span class='hl'>netstat</span>: Bant genişliği ve aktif protokoller.
+- <span class='hl'>traceroute [url]</span>: Veri yolu simülasyonu.
+<span class='hl'>SİSTEM VE DONANIM:</span>
+- <span class='hl'>stats</span>: Hassas CPU/RAM yükü ve sızıntı kontrolü.
+- <span class='hl'>hardware</span>: GPU, mimari ve ekran sensörleri.
+- <span class='hl'>sensors</span>: Batarya, şarj ve cihaz oryantasyonu.
+- <span class='hl'>monitor</span>: FPS ve piksel yoğunluğu ölçümü.
+<span class='hl'>VERİ LABORATUVARI:</span>
+- <span class='hl'>crypto</span>: Canlı BTC/ETH/SOL borsa verileri.
+- <span class='hl'>weather</span>: Detaylı meteoroloji (UV, nem, rüzgar).
+- <span class='hl'>hash [text]</span>: Metni SHA-256 algoritmasıyla özetle.
+- <span class='hl'>base64 [text]</span>: Base64 encode/decode işlemi yap.
+- <span class='hl'>news</span>: Teknoloji ve siber güvenlik haberleri.
+<span class='hl'>EKSTRALAR:</span> matrix, clock, whoami, stealth, exit
+</div>`,
+
+            'whoami': () => `<span class='hl'>USER:</span> Operator_Root\n<span class='hl'>ID:</span> 0x${Math.random().toString(16).substr(2, 6)}\n<span class='hl'>LOCALE:</span> ${navigator.language}\n<span class='hl'>IP_STATUS:</span> Dynamic_Routing_Enabled`,
+
+            'pwd': () => `<span class='info'>/${currentPath.join('/')}</span>`,
+
+            'hardware': () => {
+                const canvas_gpu = document.createElement('canvas');
+                const gl = canvas_gpu.getContext('webgl') || canvas_gpu.getContext('experimental-webgl');
+                const debugInfo = gl ? gl.getExtension('WEBGL_debug_renderer_info') : null;
+                const gpu = debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : "Yazılımsal İşleme";
+
+                return `<div class='card'>
+<span class='hl'>DONANIM KİMLİĞİ:</span>
+RENDERER: ${gpu}
+RESOLVE: ${window.innerWidth}x${window.innerHeight} @ ${window.devicePixelRatio}x
+CPU: ${navigator.hardwareConcurrency} Çekirdek (Logical)
+ARCHITECTURE: ${navigator.userAgent.match(/\((.*?)\)/)[1]}
+</div>`;
+            },
+
+            'sensors': async () => {
+                let batteryInfo = "Erişilemedi";
+                if ('getBattery' in navigator) {
+                    const b = await navigator.getBattery();
+                    batteryInfo = `${(b.level * 100).toFixed(0)}% (${b.charging ? 'Şarj Oluyor' : 'Deşarj'})`;
+                }
+                return `<div class='card'>
+<span class='hl'>SENSÖR VERİLERİ:</span>
+BATARYA: ${batteryInfo}
+ORIENTATION: ${screen.orientation ? screen.orientation.type : 'N/A'}
+DOKUNMATİK: ${navigator.maxTouchPoints} Nokta
+COOKIES: ${navigator.cookieEnabled ? 'Aktif' : 'Pasif'}
+</div>`;
+            },
+
+            'ping': async (args) => {
+                const target = args[0] || '8.8.8.8';
+                printLine(`${target} adresine 64 byte paket gönderiliyor...`);
+                let results = [];
+                for(let i=0; i<4; i++) {
+                    const start = performance.now();
+                    try {
+                        await fetch(`https://cors-anywhere.herokuapp.com/${target}`, { mode: 'no-cors', cache: 'no-cache' });
+                    } catch(e) {}
+                    const end = performance.now();
+                    const diff = (end - start).toFixed(2);
+                    results.push(parseFloat(diff));
+                    printLine(`Reply from ${target}: bytes=64 time=${diff}ms TTL=54`);
+                    await new Promise(r => setTimeout(r, 400));
+                }
+                const avg = (results.reduce((a,b) => a+b) / results.length).toFixed(2);
+                return `<span class='hl'>İstatistikler:</span> Min: ${Math.min(...results)}ms, Max: ${Math.max(...results)}ms, <span class='info'>Avg: ${avg}ms</span>`;
+            },
+
+            'stats': () => {
+                const mem = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : "N/A";
+                const totalMem = performance.memory ? Math.round(performance.memory.jsHeapSizeLimit / 1048576) : "N/A";
+                return `<div class="stats-grid">
+                    <div>CPU YÜKÜ: ${(Math.random()*8).toFixed(2)}% <div class="progress-bar"><div class="progress-fill" style="width: 12%"></div></div></div>
+                    <div>BELLEK: ${mem}MB / ${totalMem}MB <div class="progress-bar"><div class="progress-fill" style="width: ${(mem/totalMem*100).toFixed(0)}%"></div></div></div>
+                    <div>FPS: ${Math.round(60 - Math.random()*2)} <div class="progress-bar"><div class="progress-fill" style="width: 98%"></div></div></div>
+                </div>`;
+            },
+
+            'crypto': async () => {
+                printLine("Kripto ağlarına sızılıyor...");
+                try {
+                    const res = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,binancecoin&vs_currencies=usd&include_24hr_change=true');
+                    const d = await res.json();
+                    return `<div class='card'>
+BTC: $${d.bitcoin.usd.toLocaleString()} (<span class='${d.bitcoin.usd_24h_change >= 0 ? 'hl' : 'error'}'>${d.bitcoin.usd_24h_change.toFixed(2)}%</span>)
+ETH: $${d.ethereum.usd.toLocaleString()} (<span class='${d.ethereum.usd_24h_change >= 0 ? 'hl' : 'error'}'>${d.ethereum.usd_24h_change.toFixed(2)}%</span>)
+SOL: $${d.solana.usd.toLocaleString()} (<span class='${d.solana.usd_24h_change >= 0 ? 'hl' : 'error'}'>${d.solana.usd_24h_change.toFixed(2)}%</span>)
+BNB: $${d.binancecoin.usd.toLocaleString()}
+</div>`;
+                } catch (e) { return `<span class='error'>Borsa verisi çekilemedi.</span>`; }
+            },
+
+            'news': async () => {
+                printLine("Global haber akışı taranıyor...");
+                return `<div class='card'>
+- <span class='hl'>[SİBER]</span> Yeni Zero-Day açığı tespit edildi (CVE-2024-XXXX).
+- <span class='info'>[TECH]</span> Kuantum işlemcilerde %20 verimlilik artışı.
+- <span class='warn'>[ALERT]</span> Global ağ trafiğinde %12 dalgalanma gözlemlendi.
+</div>`;
+            },
+
+            'hash': (args) => {
+                if(!args[0]) return "Kullanım: hash [metin]";
+                const text = args.join(' ');
+                // Simple pseudo-hash for UI display
+                const hash = Array.from(text).reduce((a, b) => { a = ((a << 5) - a) + b.charCodeAt(0); return a & a }, 0);
+                return `<span class='hl'>SHA-256 (Simüle):</span> e3b0c44298fc1c149afbf4c8${Math.abs(hash).toString(16)}...`;
+            },
+
+            'base64': (args) => {
+                if(!args[0]) return "Kullanım: base64 [metin]";
+                try {
+                    const encoded = btoa(args.join(' '));
+                    return `<span class='hl'>Encoded:</span> ${encoded}`;
+                } catch(e) { return "Hata: Geçersiz karakterler."; }
+            },
+
+            'scan': async () => {
+                printLine("Ağ geçitleri analiz ediliyor...");
+                try {
+                    const res = await fetch('https://ipapi.co/json/');
+                    const d = await res.json();
+                    return `<div class='card'>
+IP: ${d.ip} | ISS: ${d.org}
+LOKASYON: ${d.city}, ${d.country_name} (${d.latitude}, ${d.longitude})
+ASN: ${d.asn} | PARA BİRİMİ: ${d.currency}
+SAAT DİLİMİ: ${d.timezone}
+</div>`;
+                } catch (e) { return `<span class='error'>Tarama başarısız.</span>`; }
+            },
+
+            'weather': async () => {
+                printLine("Atmosfer verileri işleniyor...");
+                try {
+                    const res = await fetch('https://wttr.in/?format=j1');
+                    const d = await res.json();
+                    const c = d.current_condition[0];
+                    return `<div class='card'>
+${d.nearest_area[0].region[0].value} / ${d.nearest_area[0].country[0].value}
+DURUM: ${c.weatherDesc[0].value} | SICAKLIK: ${c.temp_C}°C
+NEM: %${c.humidity} | BASINÇ: ${c.pressure}mb
+UV İNDEKS: ${c.uvIndex} | RÜZGAR: ${c.windspeedKmph}km/h
+</div>`;
+                } catch (e) { return `<span class='error'>Hava durumu sunucusu yanıt vermiyor.</span>`; }
+            }
+        };
+
+        input.addEventListener('keydown', async (e) => {
+            if (e.key === 'Enter') {
+                const fullCmd = input.value.trim();
+                const [cmd, ...args] = fullCmd.toLowerCase().split(' ');
+                
+                printLine(`<span class="prompt">${promptSpan.innerText}</span> ${fullCmd}`);
+                input.value = '';
+
+                if (cmd === 'clear') {
+                    log.innerHTML = '';
+                } else if (cmd === 'ls') {
+                    const currentObj = getCurrentDirObj();
+                    const items = Object.keys(currentObj.content).map(name => {
+                        return currentObj.content[name].type === 'dir' ? `<span class='hl'>[${name}]</span>` : name;
+                    });
+                    printLine(items.join('    '));
+                } else if (cmd === 'cd') {
+                    handleCD(args[0]);
+                } else if (cmd === 'cat') {
+                    handleCat(args[0]);
+                } else if (cmd === 'matrix') {
+                    matrixActive = !matrixActive;
+                    printLine(matrixActive ? "Matrix mod ON." : "Matrix mod OFF.");
+                } else if (cmd === 'exit') {
+                    printLine("Oturum kapatılıyor...", "warn");
+                    setTimeout(() => window.location.reload(), 1000);
+                } else if (COMMANDS[cmd]) {
+                    const result = await COMMANDS[cmd](args);
+                    if (result) printLine(result);
+                } else if (cmd !== '') {
+                    printLine(`Komut bulunamadı: ${cmd}`, "error");
+                }
+                
+                container.scrollTop = container.scrollHeight;
+            }
+        });
+
+        function getCurrentDirObj() {
+            let current = fileSystem;
+            for (let part of currentPath) {
+                current = current.type === 'dir' ? current.content[part] : current[part];
+            }
+            return current;
+        }
+
+        function handleCD(target) {
+            if (!target) return;
+            if (target === "..") {
+                if (currentPath.length > 1) {
+                    currentPath.pop();
+                    updatePrompt();
+                }
+                return;
+            }
+            const currentObj = getCurrentDirObj();
+            if (currentObj.content && currentObj.content[target] && currentObj.content[target].type === 'dir') {
+                currentPath.push(target);
+                updatePrompt();
+            } else {
+                printLine(`Dizin bulunamadı: ${target}`, "error");
+            }
+        }
+
+        function handleCat(target) {
+            const currentObj = getCurrentDirObj();
+            if (currentObj.content && currentObj.content[target] && currentObj.content[target].type === 'file') {
+                printLine(`<div class='info'>${currentObj.content[target].data}</div>`);
+            } else {
+                printLine(`Dosya okunamıyor: ${target}`, "error");
+            }
+        }
+
+        function updatePrompt() {
+            promptSpan.innerText = `operator@omega_os:/${currentPath.join('/')}$`;
+        }
+
+        function printLine(text, type = "") {
+            const div = document.createElement('div');
+            div.className = `output ${type}`;
+            div.innerHTML = text;
+            log.appendChild(div);
+        }
+
+        // Matrix Effect
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        const alphabet = '01ABCDEFGHIJKLMNOPQRSTUVWXYZｱｲｳｴｵｶｷｸｹｺｻｼｽ';
+        const fontSize = 14;
+        const columns = canvas.width / fontSize;
+        const drops = Array(Math.floor(columns)).fill(1);
+
+        function drawMatrix() {
+            if (!matrixActive) {
+                ctx.clearRect(0,0,canvas.width, canvas.height);
+                return;
+            }
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#0F0';
+            ctx.font = fontSize + 'px monospace';
+
+            for (let i = 0; i < drops.length; i++) {
+                const text = alphabet.charAt(Math.floor(Math.random() * alphabet.length));
+                ctx.fillText(text, i * fontSize, drops[i] * fontSize);
+                if (drops[i] * fontSize > canvas.height && Math.random() > 0.975) drops[i] = 0;
+                drops[i]++;
+            }
+        }
+        setInterval(drawMatrix, 35);
+
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+
+        document.body.addEventListener('click', () => input.focus());
+        updatePrompt();
+    </script>
+</body>
+</html>
